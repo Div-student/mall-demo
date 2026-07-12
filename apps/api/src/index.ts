@@ -21,7 +21,7 @@ app.get("/api/products", (_req, res) => {
 if (process.env.NODE_ENV === "production") {
   const webDist = path.resolve(import.meta.dirname, "../../web/dist");
   app.use(express.static(webDist));
-  app.get("*", (_req, res) => {
+  app.get("*splat", (_req, res) => {
     res.sendFile(path.join(webDist, "index.html"));
   });
 }
