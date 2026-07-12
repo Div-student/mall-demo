@@ -104,6 +104,31 @@ curl -X POST http://localhost:4096/task \
 # 2. wait for gate, then approve
 curl -X POST "http://localhost:4096/api/tasks/<TASK_ID>/approve"
 
+### SSH connections randomly drop with `Connection closed by remote host`
+
+The CVM sshd uses stock `MaxStartups 10:30:100` with no per-IP cap.
+Internet-wide brute-force attempts against :22 fill the slots. Verify
+the cause:
+
+```bash
+journalctl -u ssh --since "10 min ago" --no-pager | grep -aE "failed password" | grep -oE "from [0-9.]+" | sort | uniq -c | sort -rn | head
+ss -tn state established '''( sport = :22 )''' | wc -l   # how many slots busy
+```
+
+Ban the offender manually (`iptables` rules do not survive reboot, so
+persist them in `/etc/iptables/rules.v4`):
+
+```bash
+iptables -I INPUT -s <OFFENDER_IP> -j DROP
+# persist (Ubuntu):
+apt-get install -y iptables-persistent
+netfilter-persistent save
+```
+
+Consider installing `fail2ban` with a recidive jail for long-term
+mitigation, or restrict :22 to specific source IPs via the Tencent
+Cloud security group.
+
 # 3. watch the log for clean step completion
 grep -aE '\[step-(started|completed)\]|Inngest function error|StepError' /opt/devflow.log | tail -20
 ```
