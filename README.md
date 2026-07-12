@@ -104,6 +104,44 @@ curl -X POST http://localhost:4096/task \
 # 2. wait for gate, then approve
 curl -X POST "http://localhost:4096/api/tasks/<TASK_ID>/approve"
 
+### Browser sees 502 / "页面无变化" on the mall-demo URL
+
+Cause: the CVM\'s `:80` was previously serving another project ("名宝宝·八字起名"
+in `/var/www/namebaby`). mall-demo ran in a Docker container on `:3000` only,
+so visiting `http://<host>/` returned the wrong site and `/api/*` was the only
+thing properly proxying to mall-demo.
+
+Fix (applied 2026-07-12, see `/etc/nginx/conf.d/mall-demo.conf`):
+
+```nginx
+server {
+    listen 80 default_server;
+    listen [::]:80 default_server;
+    server_name _;
+
+    # Delegate everything to the mall-demo Express container, which itself
+    # serves /assets + SPA fallback (apps/api/src/index.ts).
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 120s;
+    }
+}
+```
+
+The old "namebaby" configs are backed up under
+`/root/nginx-backup-<timestamp>/` so you can roll back by restoring them to
+`/etc/nginx/sites-enabled/` and `/etc/nginx/conf.d/` respectively, then
+`systemctl reload nginx`.
+
+If the mall-demo Docker container is ever stopped, `:80` will return 502
+because nginx has no upstream. Restart with `docker start mall-demo`
+(or trigger a new devflow task to rebuild & redeploy).
+
 ### SSH connections randomly drop with `Connection closed by remote host`
 
 The CVM sshd uses stock `MaxStartups 10:30:100` with no per-IP cap.
